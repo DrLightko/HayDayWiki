@@ -1,0 +1,58 @@
+Name,Type,Level,Max Price,Time,EXP,Per Boat Crate
+Wheat,Crop,1,3.6,2 min,1,50-101
+Corn,Crop,2,7.2,5 min,1,50-101
+Soybean,Crop,5,10.8,20 min,2,24-47
+Sugarcane,Crop,7,14.4,30 min,3,14-29
+Carrot,Crop,9,7.2,10 min,2,30-44
+Indigo,Crop,13,25.2,2 h,5,8-17
+Pumpkin,Crop,15,32.4,3 h,6,9-15
+Apple,Tree,15,39.6,16 h,7,7-14
+Cotton,Crop,18,28.8,2 h 30 min,6,10-16
+Raspberry,Bush,19,46.8,18 h,9,6-10
+Cherry,Tree,22,68.4,1 d 3 h,13,5-7
+Chili pepper,Crop,25,36,4 h,7,4-13
+Black Bean,Crop,25,7.2,10 min,2,??-??
+Blackberry,Bush,26,82.8,1 d 8 h,16,4-6
+Tomato,Crop,30,43.2,6 h,8,6-12
+Blueberries,Bush,30,82.8,1 d 10 h,16,?
+Strawberry,Crop,34,50.4,8 h,10,3-9
+Potato,Crop,35,36,3 h 40 min,7,6-13
+Cacao,Tree,36,86.4,1 d 11 h,16,4-6
+Coffee bean,Bush,42,64.8,1 d 1 h,12,4-7
+Chamomile,Crop,45,10.8,20 m,2,?-?
+Asparagus,Crop,49,43.2,6 h,8,6-12
+Sesame,Crop,50,18,1 h,4,16-25
+Pineapple,Crop,52,14.4,30 min,3,20-28
+Lily,Crop,53,21.6,1 h 30 min,5,12-20
+Rice,Crop,56,18,45 min,3,19-32
+Olive,Tree,57,82.8,1 d,17,4-6
+Lettuce,Crop,58,32.4,3 h 30 min,7,9-14
+Garlic,Crop,60,14.4,30 min,3,22-31
+Sunflower,Crop,63,21.6,1 h 30 min,5,12-15
+Cabbage,Crop,65,18,45 min,3,12-24
+Lemon,Tree,66,93.6,1 d 5 h,18,4-6
+Onion,Crop,68,39.6,5 h,8,8-12
+Cucumber,Crop,70,14.4,35 min,3,21-29
+Orange,Tree,71,97.2,1 d 7 h,19,4
+Beetroot,Crop,72,14.4,40 min,3,20-30
+Bell pepper,Crop,74,36,4 h 30 min,7,10-14
+Peach,Tree,76,100.8,1 d 6 h,20,4-5
+Ginger,Crop,78,28.8,2 h 30 min,6,3-16
+Tea leaf,Crop,80,43.2,6 h 30 min,9,8
+Peony,Crop,82,36,4 h,7,11
+Broccoli,Crop,83,21.6,1 h 30 min,4,18-22
+Grapes,Crop,84,32.4,3 h,6,12-14
+Mint,Crop,85,32.4,3 h,6,12-15
+Passion fruit,Crop,88,18,1 h,4,16-23
+Banana,Tree,88,104.4,1 d 3 h,20,4-6
+Mushroom,Crop,89,10.8,20 min,2,46
+Eggplant,Crop,90,14.4,40 min,3,24
+Watermelon,Crop,92,39.6,5 h,8,9-11
+Plum,Tree,94,82.8,1 d,16,5-6
+Clay,Crop,94,18,1 h 50 min,5,13-19
+Chickpea,Crop,95,18,1 h,4,TBA
+Mango,Tree,97,100.8,1 d 8 h,20,4-6
+Coconut,Tree,101,108,1 d 12 h,21,4-5
+Guava,Tree,104,111.6,1 d 10 h,22,3-4
+Pomegranate,Tree,107,111.6,1 d 3 h,22,4-6
+Oats,Crop,119,7.2,7 min,1,76 - ?

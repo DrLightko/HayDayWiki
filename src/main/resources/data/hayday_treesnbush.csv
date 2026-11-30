@@ -1,0 +1,19 @@
+Name,Type,Plantprice,Product,Growth Time
+Apple Tree,tree,160,Apple,16 h
+Raspberry Bush,bush,220,Raspberry,18 h
+Cherry Tree,tree,410,Cherry,1 d 3 h
+Blackberry Bush,bush,530,Blackberry,1 d 8 h
+Cacao Tree,tree,550,Cacao,1 d 10 h
+Coffee bean Bush,bush,375,Coffee bean,1 d 1 h
+Olive Tree,tree,620,Olive,1 d
+Lemon Tree,tree,670,Lemon,1 d 5 h
+Orange Tree,tree,720,Orange,1 d 7 h
+Peach Tree,tree,750,Peach,1 d 6 h
+Banana Tree,tree,800,Banana,1 d 3 h
+Plum Tree,tree,600,Plum,1 d
+Mango Tree,tree,770,Mango,1 d 8 h
+Coconut Tree,tree,810,Coconut,1 d 12 h
+Guava Tree,tree,860,Guava,1 d 10 h
+Pomegranate Tree,tree,910,Pomegranate,1 d 3 h
+Honey Bush,bush,120,Honey,20 min
+Peanuts Bush,bush,1200,Peanuts,Instant
