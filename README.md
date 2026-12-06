@@ -122,7 +122,7 @@ java -jar .\HayDayWiki.jar
 
 **Important:** launch the application from the project root. The app resolves `data/` and `image/` relative to the current working directory.
 
-**注意：**请从项目根目录启动程序。应用会根据当前工作目录读取 `data/` 和 `image/`。
+**注意**请从项目根目录启动程序。应用会根据当前工作目录读取 `data/` 和 `image/`。
 
 ## Project Layout
 ## 项目结构
