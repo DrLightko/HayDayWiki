@@ -1,0 +1,58 @@
+﻿Name,Type,Level,Max Price,Time,EXP,Per Boat Crate,Source,Plantprice
+Wheat,Crop,1,3.6,2 min,1,50-101,Field,N\A
+Corn,Crop,2,7.2,5 min,1,50-101,Field,N\A
+Soybean,Crop,5,10.8,20 min,2,24-47,Field,N\A
+Sugarcane,Crop,7,14.4,30 min,3,14-29,Field,N\A
+Carrot,Crop,9,7.2,10 min,2,30-44,Field,N\A
+Indigo,Crop,13,25.2,2 h,5,8-17,Field,N\A
+Pumpkin,Crop,15,32.4,3 h,6,9-15,Field,N\A
+Apple,Tree,15,39.6,16 h,7,7-14,Apple Tree (8th crop),160
+Cotton,Crop,18,28.8,2 h 30 min,6,10-16,Field,N\A
+Raspberry,Bush,19,46.8,18 h,9,6-10,Raspberry Bush (10th crop),220
+Cherry,Tree,22,68.4,1 d 3 h,13,5-7,Cherry Tree (11th crop),410
+Chili pepper,Crop,25,36,4 h,7,4-13,Field,N\A
+Black Bean,Crop,25,7.2,10 min,2,??-??,Field,N\A
+Blackberry,Bush,26,82.8,1 d 8 h,16,4-6,Blackberry Bush (14th crop),530
+Tomato,Crop,30,43.2,6 h,8,6-12,Field,N\A
+Blueberries,Bush,30,82.8,1 d 10 h,16,?,Blueberry Bush (16th crop),550
+Strawberry,Crop,34,50.4,8 h,10,3-9,Field,N\A
+Potato,Crop,35,36,3 h 40 min,7,6-13,Field,N\A
+Cacao,Tree,36,86.4,1 d 11 h,16,4-6,Cacao Tree (19th crop),550
+Coffee bean,Bush,42,64.8,1 d 1 h,12,4-7,Coffee bean Bush (20th crop),375
+Chamomile,Crop,45,10.8,20 m,2,?-?,Field,N\A
+Asparagus,Crop,49,43.2,6 h,8,6-12,Field,N\A
+Sesame,Crop,50,18,1 h,4,16-25,Field,N\A
+Pineapple,Crop,52,14.4,30 min,3,20-28,Field,N\A
+Lily,Crop,53,21.6,1 h 30 min,5,12-20,Field,N\A
+Rice,Crop,56,18,45 min,3,19-32,Field,N\A
+Olive,Tree,57,82.8,1 d,17,4-6,Olive Tree (26th crop),620
+Lettuce,Crop,58,32.4,3 h 30 min,7,9-14,Field,N\A
+Garlic,Crop,60,14.4,30 min,3,22-31,Field,N\A
+Sunflower,Crop,63,21.6,1 h 30 min,5,12-15,Field,N\A
+Cabbage,Crop,65,18,45 min,3,12-24,Field,N\A
+Lemon,Tree,66,93.6,1 d 5 h,18,4-6,Lemon Tree (31st crop),670
+Onion,Crop,68,39.6,5 h,8,8-12,Field,N\A
+Cucumber,Crop,70,14.4,35 min,3,21-29,Field,N\A
+Orange,Tree,71,97.2,1 d 7 h,19,4,Orange Tree (34th crop),720
+Beetroot,Crop,72,14.4,40 min,3,20-30,Field,N\A
+Bell pepper,Crop,74,36,4 h 30 min,7,10-14,Field,N\A
+Peach,Tree,76,100.8,1 d 6 h,20,4-5,Peach Tree (37th crop),750
+Ginger,Crop,78,28.8,2 h 30 min,6,3-16,Field,N\A
+Tea leaf,Crop,80,43.2,6 h 30 min,9,8,Field,N\A
+Peony,Crop,82,36,4 h,7,11,Field,N\A
+Broccoli,Crop,83,21.6,1 h 30 min,4,18-22,Field,N\A
+Grapes,Crop,84,32.4,3 h,6,12-14,Field,N\A
+Mint,Crop,85,32.4,3 h,6,12-15,Field,N\A
+Passion fruit,Crop,88,18,1 h,4,16-23,Field,N\A
+Banana,Tree,88,104.4,1 d 3 h,20,4-6,Banana Tree (44th crop),800
+Mushroom,Crop,89,10.8,20 min,2,46,Field,N\A
+Eggplant,Crop,90,14.4,40 min,3,24,Field,N\A
+Watermelon,Crop,92,39.6,5 h,8,9-11,Field,N\A
+Plum,Tree,94,82.8,1 d,16,5-6,Plum Tree (49th crop),600
+Clay,Crop,94,18,1 h 50 min,5,13-19,Field,N\A
+Chickpea,Crop,95,18,1 h,4,TBA,Field,N\A
+Mango,Tree,97,100.8,1 d 8 h,20,4-6,Mango Tree (52nd crop),770
+Coconut,Tree,101,108,1 d 12 h,21,4-5,Coconut Tree (53rd crop),810
+Guava,Tree,104,111.6,1 d 10 h,22,3-4,Guava Tree (54th crop),860
+Pomegranate,Tree,107,111.6,1 d 3 h,22,4-6,Pomegranate Tree (55th crop),910
+Oats,Crop,119,7.2,7 min,1,76 - ?,Field,N\A

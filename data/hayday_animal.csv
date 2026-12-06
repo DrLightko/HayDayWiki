@@ -1,0 +1,13 @@
+﻿Animal Name,Level,Product Name,Product Price,Duration,EXP,Nb per boat crate,Housing Price,Animal Price
+Chicken,1,Egg,18,20 min,2,16-23,5,20/140/270
+Cow,6,Milk,32,1 h,3,8-15,20,50/600/1150
+Pig,10,Bacon,50,4 h,5,5-9,150,500/1400/2300
+Sheep,16,Wool,54,6 h,5,5-8,300,800/2300/3800
+Lamb,25,Lamb Chop,36,30 min,4,?,500,800/2300
+Fish,27,Fish fillet,54,Instant,4-20,6-9,N/A,N/A
+Mussel,27,Mussel Meat,28,6 h,8,15-20,N/A,N/A
+Goat,32,Goat milk,64,8 h,6,5-7,1000,2150/5400/8650
+Honey Bee,39,Honeycomb,68,≈35 min,8,N/A,4000,1500/2000/2500/3000
+Lobster,44,Lobster tail,201,6 + 6 h,24,2-4,80000/45000/52500/63800/79800/102000,N/A
+Duck,50,Duck Feather,140,2 + 3 h,17,3-6,90000/51000/59000/72000/90000/115000,N/A
+Squirrel,62,Peanuts,234,5 h,43,N/A,45000,4000/5000/6000/7000
