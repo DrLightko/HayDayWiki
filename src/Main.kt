@@ -45,62 +45,6 @@ private object ThemePalette {
     val selection get() = if (dark) Color(48, 82, 119) else Color(205, 228, 250)
     val selectionText get() = if (dark) Color(245, 248, 252) else Color(25, 45, 65)
 
-    fun detectSystemDark(): Boolean {
-        fun commandOutput(vararg command: String): Pair<Int, String>? = try {
-            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().use { it.readText() }
-            process.waitFor() to output.lowercase()
-        } catch (_: Exception) {
-            null
-        }
-
-        return try {
-            val os = System.getProperty("os.name", "").lowercase()
-            when {
-                os.contains("win") -> {
-                    val result = commandOutput(
-                        "reg.exe", "query",
-                        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
-                    )
-                    val output = result?.second.orEmpty()
-                    fun registryDarkValue(name: String): Boolean? {
-                        val value = Regex("(?m)^\\s*" + name.lowercase() + "\\s+reg_dword\\s+0x([0-9a-f]+)")
-                            .find(output)?.groupValues?.getOrNull(1)?.toIntOrNull(16)
-                        return value?.let { it == 0 }
-                    }
-                    registryDarkValue("AppsUseLightTheme")
-                        ?: registryDarkValue("SystemUsesLightTheme")
-                        ?: false
-                }
-                os.contains("mac") -> {
-                    val result = commandOutput("defaults", "read", "-g", "AppleInterfaceStyle")
-                    result != null && result.first == 0 && result.second.contains("dark")
-                }
-                else -> {
-                    val colorScheme = commandOutput(
-                        "gsettings", "get", "org.gnome.desktop.interface", "color-scheme"
-                    )
-                    if (colorScheme != null && colorScheme.first == 0 &&
-                        (colorScheme.second.contains("prefer-dark") || colorScheme.second.contains("dark"))) {
-                        true
-                    } else {
-                        val gtkTheme = commandOutput(
-                            "gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"
-                        )
-                        val kdeConfig = File(System.getProperty("user.home"), ".config/kdeglobals")
-                        val kdeDark = runCatching {
-                            kdeConfig.takeIf { it.isFile }?.readText()?.lineSequence()
-                                ?.firstOrNull { it.trim().startsWith("ColorScheme=", true) }
-                                ?.substringAfter("=")?.contains("dark", true) == true
-                        }.getOrDefault(false)
-                        (gtkTheme?.second?.contains("dark") == true) || kdeDark
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            false
-        }
-    }
 }
 
 private val BG get() = ThemePalette.bg
@@ -325,6 +269,35 @@ data class Row(val values: Map<String, String>) {
 
 data class SupplyMaterial(val name: String, val quantity: String)
 data class BuildingSupply(val name: String, val materials: List<SupplyMaterial>)
+data class ShelterRecord(
+    val name: String,
+    val animalNames: List<String>,
+    val petNames: List<String>,
+    val prices: List<String>,
+    val unlockLevel: Int
+) {
+    val types: List<String>
+        get() = buildList {
+            if (animalNames.isNotEmpty()) add("Animal Shelter")
+            if (petNames.isNotEmpty()) add("Pet Shelter")
+        }
+}
+
+private object Patterns {
+    val camelCaseBoundary = Regex("([a-z0-9])([A-Z])")
+    val keySeparators = Regex("[^a-z0-9]+")
+    val machineVariant = Regex("\\s*\\(\\d+\\)$")
+    val needs = Regex("([^()]+)\\(([^)]+)\\)")
+    val imageExtension = Regex("\\.(png|jpg|jpeg|gif|bmp|webp)$")
+    val trailingNumber = Regex("[0-9]+$")
+    val locationDelimiters = Regex("\\s*[,;|]\\s*")
+    val fishingSpot = Regex("Spot\\s*#?([0-9]+)", RegexOption.IGNORE_CASE)
+    val duration = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*(days?|d|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\\b", RegexOption.IGNORE_CASE)
+    val masteryDuration = Regex("^Achieved after\\s+(.+?)\\.$", RegexOption.IGNORE_CASE)
+    val area = Regex("([0-9.]+)\\s*[x×]\\s*([0-9.]+)", RegexOption.IGNORE_CASE)
+    val number = Regex("[0-9]+(?:\\.[0-9]+)?")
+    val itemAmount = Regex("^\\s*(?:(\\d+)\\s+)?(.+?)\\s*$")
+}
 
 object Data {
     private fun dataFile(name: String): File = File("data/$name")
@@ -393,7 +366,7 @@ object Data {
     val machines = csv("hayday_machines.csv")
     val animals = csv("hayday_animal.csv")
     val pets = csv("hayday_pets.csv")
-    val fish = csv("hayday_fish.csv")
+    val fishes = csv("hayday_fish.csv")
     val sanctuary = csv("hayday_sanctuary_animals.csv")
     val buildings = csv("hayday_service_buildings.csv")
     val mastery = csv("hayday_masteries.csv")
@@ -436,8 +409,33 @@ object Data {
     }
 
     fun key(s: String): String {
-        val camel = s.trim().replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
-        return camel.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val camel = s.trim().replace(Patterns.camelCaseBoundary, "$1 $2")
+        return camel.lowercase().replace(Patterns.keySeparators, "_").trim('_')
+    }
+
+    val shelters: List<ShelterRecord> by lazy {
+        val grouped = linkedMapOf<String, MutableList<Pair<String, Row>>>()
+        animals.forEach { row ->
+            row["shelter"].takeIf { it.isNotBlank() && !it.equals("N/A", true) }?.let { shelter ->
+                grouped.getOrPut(key(shelter)) { mutableListOf() }.add("Animals" to row)
+            }
+        }
+        pets.forEach { row ->
+            row["shelter"].takeIf { it.isNotBlank() && !it.equals("N/A", true) }?.let { shelter ->
+                grouped.getOrPut(key(shelter)) { mutableListOf() }.add("Pets" to row)
+            }
+        }
+        grouped.values.map { entries ->
+            ShelterRecord(
+                name = entries.first().second["shelter"].trim(),
+                animalNames = entries.filter { it.first == "Animals" }.map { it.second["animal name"] }.distinct(),
+                petNames = entries.filter { it.first == "Pets" }.map { it.second["name"] }.distinct(),
+                prices = entries.mapNotNull { (_, row) -> row["shelter price"].takeIf(String::isNotBlank) }.distinct(),
+                unlockLevel = entries.mapNotNull { (_, row) ->
+                    Regex("[0-9]+").find(row["level"])?.value?.toIntOrNull()
+                }.minOrNull() ?: Int.MAX_VALUE
+            )
+        }
     }
 
     // Cache translations to avoid repeated normalization during rendering.
@@ -447,41 +445,51 @@ object Data {
         zh[k] ?: zh[k.replace("_", "")] ?: it
     }
 
-    fun parseNeeds(s: String): List<Pair<String, String>> = 
-        Regex("([^()]+)\\(([^)]+)\\)").findAll(s).map { it.groupValues[1].trim() to it.groupValues[2].trim() }.toList()
+    fun parseNeeds(s: String): List<Pair<String, String>> =
+        Patterns.needs.findAll(s).map { it.groupValues[1].trim() to it.groupValues[2].trim() }.toList()
 
-    private val needsIndex: Map<String, List<Pair<String, String>>> by lazy { 
-        goods.associate { key(it["name"]) to parseNeeds(it["needs"]) } 
-    }
+    private data class GoodsIndexes(
+        val ingredients: Map<String, List<Pair<String, String>>>,
+        val outputs: Map<String, List<String>>
+    )
 
-    private val outputIndex: Map<String, List<String>> by lazy {
-        val map = linkedMapOf<String, MutableList<String>>()
+    private val goodsIndexes: GoodsIndexes by lazy {
+        val ingredients = linkedMapOf<String, List<Pair<String, String>>>()
+        val outputs = linkedMapOf<String, MutableList<String>>()
         goods.forEach { g ->
-            parseNeeds(g["needs"]).forEach { (ingredient, _) ->
-                map.getOrPut(key(ingredient)) { mutableListOf() }.add(g["name"])
+            val parsedNeeds = parseNeeds(g["needs"])
+            ingredients[key(g["name"])] = parsedNeeds
+            parsedNeeds.forEach { (ingredient, _) ->
+                outputs.getOrPut(key(ingredient)) { mutableListOf() }.add(g["name"])
             }
         }
-        map.mapValues { it.value.distinct() }
+        GoodsIndexes(ingredients, outputs.mapValues { it.value.distinct() })
     }
 
-    fun ingredients(n: String): List<Pair<String, String>> = needsIndex[key(n)].orEmpty()
+    fun ingredients(n: String): List<Pair<String, String>> = goodsIndexes.ingredients[key(n)].orEmpty()
 
-    fun outputs(n: String): List<String> = 
-        outputIndex[key(n)].orEmpty().filter { key(it) != key(n) }
+    fun outputs(n: String): List<String> =
+        goodsIndexes.outputs[key(n)].orEmpty().filter { key(it) != key(n) }
 
-    fun machineBase(s: String) = s.replace(Regex("\\s*\\(\\d+\\)$"), "").trim()
+    fun machineBase(s: String) = s.replace(Patterns.machineVariant, "").trim()
 
     // Prebuilt indexes avoid repeated full-table scans.
     val cropByName: Map<String, Row> by lazy { crops.associateBy { key(it["name"]) } }
     val animalGoodNames: Set<String> by lazy { animals.map { key(it["product name"]) }.filter { it.isNotBlank() }.toSet() }
+    private val animalsByProduct: Map<String, List<Row>> by lazy {
+        animals.filter { it["product name"].isNotBlank() }.groupBy { key(it["product name"]) }
+    }
+
+    fun animalsForProduct(product: String): List<String> =
+        animalsByProduct[key(product)].orEmpty().map { it["animal name"] }.distinct()
 }
 
 object Images {
     private val extensions = setOf("png", "jpg", "jpeg", "gif", "bmp", "webp")
-    private val categories = listOf("animals", "crops", "fish", "goods", "machine", "non_goods", "pets", "sanctuary", "town")
+    private val categories = listOf("animals", "crops", "fish", "goods", "machine", "non_goods", "pets", "shelter", "sanctuary", "town")
     private val roots = categories.map { File("image/$it") }
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("\\.(png|jpg|jpeg|gif|bmp|webp)$"), "").replace(Regex("[^a-z0-9]"), "")
+    private fun norm(s: String) = s.lowercase().replace(Patterns.imageExtension, "").replace(Patterns.keySeparators, "")
 
     @Volatile
     private var indexed = false
@@ -530,7 +538,7 @@ object Images {
         val k = kind.lowercase().replace(' ', '_')
         val target = norm(name)
         val directRoots = roots.filter { it.name.equals(k, true) } + roots.filter { it.name.equals(kind, true) }
-        val snake = name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val snake = name.trim().lowercase().replace(Patterns.keySeparators, "_").trim('_')
         
         for (root in directRoots.distinctBy { it.absolutePath }) {
             val stems = listOf(snake, name.trim().lowercase().replace(" ", ""), target).distinct()
@@ -550,7 +558,7 @@ object Images {
             fileIndex[a].orEmpty().firstOrNull { it.parentFile.name.equals(k, true) }?.let { return it }
         }
         return fileIndex.entries.firstOrNull { (key, values) ->
-            key.removePrefix("item").removePrefix("product").removeSuffix("icon").removeSuffix("img").replace(Regex("[0-9]+$"), "") == target && values.any { it.parentFile.name.equals(k, true) }
+            key.removePrefix("item").removePrefix("product").removeSuffix("icon").removeSuffix("img").replace(Patterns.trailingNumber, "") == target && values.any { it.parentFile.name.equals(k, true) }
         }?.value?.firstOrNull { it.parentFile.name.equals(k, true) }
     }
 
@@ -699,26 +707,13 @@ private fun createAppIcon(): Image {
 
 class App : JFrame("Hay Day Wiki") {
     private var chinese = false
-    private var followSystemTheme = true
-    private var darkMode = ThemePalette.detectSystemDark()
+    private var darkMode = false
     private val themeButton: JButton
-    private val systemThemeTimer = Timer(5000) {
-        if (followSystemTheme) {
-            CompletableFuture.supplyAsync { ThemePalette.detectSystemDark() }
-                .thenAccept { detected ->
-                    SwingUtilities.invokeLater {
-                        if (followSystemTheme && detected != darkMode) {
-                            darkMode = detected
-                            applyTheme()
-                        }
-                    }
-                }
-        }
-    }
     private var updatingFilters = false
     private var current = "Goods"
     private val search = JTextField()
     private val category = JComboBox<String>()
+    private val locationFilter = JComboBox<String>()
     private val body = JPanel(BorderLayout())
     private val status = JLabel()
     private val brandSub = JLabel()
@@ -727,12 +722,14 @@ class App : JFrame("Hay Day Wiki") {
     private var sortDescending = false
     private var selectedToolTab = 0
     private var selectedSupplyBuilding = ""
+    // Sidebar order is the declaration order of this map.
     private val navIcons = linkedMapOf(
         "Goods" to "🍩",
         "Machines" to "🏠",
-        "Pets" to "🐱",
         "Animals" to "🐄",
-        "Fish" to "🐟",
+        "Pets" to "🐱",
+        "Shelters" to "🏡",
+        "Fishes" to "🐟",
         "Trees & Bushes" to "🌳",
         "Sanctuary" to "🐬",
         "Town" to "🏠",
@@ -749,9 +746,6 @@ class App : JFrame("Hay Day Wiki") {
         ThemePalette.dark = darkMode
         iconImage = createAppIcon()
         defaultCloseOperation = EXIT_ON_CLOSE
-        addWindowListener(object : WindowAdapter() {
-            override fun windowClosed(e: WindowEvent) { systemThemeTimer.stop() }
-        })
         minimumSize = Dimension(1080, 720)
         size = Dimension(1500, 960)
         contentPane.background = BG
@@ -785,7 +779,7 @@ class App : JFrame("Hay Day Wiki") {
 
         val navPanel = JPanel()
         navPanel.background = NAV
-        navPanel.layout = GridLayout(nav.size, 1, 0, 3)
+        navPanel.layout = GridLayout(nav.size, 1, 0, 2)
         navPanel.border = EmptyBorder(4, 0, 4, 0)
         nav.forEach { n ->
             val b = FluentNavButton("${navIcons.getValue(n)}    ${label(n)}")
@@ -793,8 +787,8 @@ class App : JFrame("Hay Day Wiki") {
             b.foreground = INK
             b.margin = Insets(0, 8, 0, 8)
             b.border = EmptyBorder(0, 16, 0, 8)
-            b.preferredSize = Dimension(214, 58)
-            b.minimumSize = Dimension(214, 54)
+            b.preferredSize = Dimension(214, 47)
+            b.minimumSize = Dimension(214, 44)
             b.maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
             b.alignmentX = Component.LEFT_ALIGNMENT
             b.addActionListener {
@@ -806,14 +800,7 @@ class App : JFrame("Hay Day Wiki") {
             navButtons[n] = b
             navPanel.add(b)
         }
-        val navScroll = JScrollPane(navPanel)
-        navScroll.border = null
-        navScroll.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-        navScroll.verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
-        navScroll.verticalScrollBar.unitIncrement = 24
-        navScroll.verticalScrollBar.blockIncrement = 96
-        navScroll.viewport.background = NAV
-        side.add(navScroll, BorderLayout.CENTER)
+        side.add(navPanel, BorderLayout.CENTER)
         
         val footerButtons = JPanel(GridLayout(1, 2, 6, 0))
         footerButtons.background = NAV
@@ -826,6 +813,7 @@ class App : JFrame("Hay Day Wiki") {
         lang.addActionListener {
             chinese = !chinese
             lang.text = "🌐  ${Data.tr("Lang", chinese)}"
+            updateThemeButton()
             render()
             applyThemeToWindow(this)
         }
@@ -835,8 +823,6 @@ class App : JFrame("Hay Day Wiki") {
         themeButton.isFocusPainted = false
         themeButton.putClientProperty("theme.footer", true)
         themeButton.addActionListener {
-            // A manual choice takes precedence until the user restarts the app.
-            followSystemTheme = false
             darkMode = !darkMode
             applyTheme()
         }
@@ -870,6 +856,10 @@ class App : JFrame("Hay Day Wiki") {
             else Data.tr(raw, chinese)
         }
         searchRow.add(category)
+        locationFilter.font = Font("Dialog", Font.PLAIN, 16)
+        locationFilter.preferredSize = Dimension(165, 40)
+        locationFilter.renderer = TranslationRenderer { Data.tr(it, chinese) }
+        searchRow.add(locationFilter)
         top.add(searchRow)
         top.add(Box.createVerticalStrut(6))
         sortBar.background = WHITE
@@ -893,17 +883,13 @@ class App : JFrame("Hay Day Wiki") {
             override fun changedUpdate(e: DocumentEvent) { searchDebounce.restart() }
         })
         category.addActionListener { if (!updatingFilters) render() }
+        locationFilter.addActionListener { if (!updatingFilters) render() }
         applyTheme()
-        systemThemeTimer.start()
     }
 
     private fun updateThemeButton() {
-        themeButton.text = if (darkMode) "☀  ${if (chinese) "浅色" else "Light"}" else "☾  ${if (chinese) "深色" else "Dark"}"
-        themeButton.toolTipText = if (followSystemTheme) {
-            if (chinese) "跟随系统；点击手动切换" else "Following system; click to override"
-        } else {
-            if (chinese) "手动模式；重启后重新跟随系统" else "Manual mode; follows system again after restart"
-        }
+        themeButton.text = if (darkMode) "☀  ${Data.tr("Day", chinese)}" else "☾  ${Data.tr("Night", chinese)}"
+        themeButton.toolTipText = Data.tr("Switch theme", chinese)
     }
 
     private fun applyTheme() {
@@ -1174,7 +1160,7 @@ class App : JFrame("Hay Day Wiki") {
 
     private fun fieldLabel(k: String): String {
         val key = k.lowercase().replace(".", "").trim()
-        val english = mapOf(
+        val english = if (key == "xp" && current == "Machines") "Construction XP" else mapOf(
             "name" to "Name", "level" to "Unlock level", "max price" to "Max price",
             "time" to "Production time", "source" to "Source location", "source location" to "Source location",
             "xp" to "Experience", "exp" to "Experience", "exp." to "Experience", "needs" to "Ingredients",
@@ -1182,8 +1168,9 @@ class App : JFrame("Hay Day Wiki") {
             "type" to "Type", "size" to "Size", "plantprice" to "Plant price", "product" to "Product",
             "main lure" to "Main bait", "other lure" to "Alternative bait", "circle size" to "Circle size",
             "spot" to "Fishing spot", "weight class" to "Weight class", "unlock order" to "Unlock order",
-            "plant price" to "Plant price", "housing price" to "Housing Price", "animal price" to "Animal Price", "reputation" to "Reputation",
-            "voucher cost" to "Voucher cost", "housing" to "Housing",
+            "plant price" to "Plant price", "shelter price" to "Shelter Price", "animal price" to "Animal Price", "reputation" to "Reputation",
+            "voucher cost" to "Voucher cost", "shelter" to "Shelter", "feed" to "Feed",
+            "construction xp" to "Construction XP", "order" to "Order", "location" to "Location",
             "price" to "Price", "quantity" to "Quantity", "fruit growth time" to "Fruit growth time"
         )[key] ?: k.replaceFirstChar { it.uppercase() }
         return Data.tr(english, chinese)
@@ -1196,8 +1183,11 @@ class App : JFrame("Hay Day Wiki") {
         val opts = when (current) {
             "Goods" -> listOf("All categories", "Crop", "Bush", "Tree", "Animal product", "Product")
             "Trees & Bushes" -> listOf("All types", "Tree", "Bush")
-            "Fish" -> listOf("All spots", "Any") + Data.fish.map { it["spot"] }.flatMap { spotValues(it) }.filter { it.startsWith("Spot ", true) }.distinct().sortedBy { numeric(it) }
+            "Fishes" -> listOf("All spots", "Any") + Data.fishes.map { it["spot"] }.flatMap { spotValues(it) }.filter { it.startsWith("Spot ", true) }.distinct().sortedBy { numeric(it) }
+            "Pets" -> listOf("All shelters") + Data.pets.map { it["shelter"] }
+                .filter { it.isNotBlank() && !it.equals("N/A", true) }.distinct().sortedBy { Data.key(it) }
             "Animals" -> emptyList()
+            "Shelters" -> listOf("All types") + Data.shelters.flatMap { it.types }.distinct()
             "Sanctuary" -> emptyList()
             else -> emptyList()
         }
@@ -1209,22 +1199,45 @@ class App : JFrame("Hay Day Wiki") {
         updatingFilters = false
     }
 
+    private fun setLocationOptions() {
+        updatingFilters = true
+        val locations = when (current) {
+            "Machines" -> Data.machines.flatMap { locationValues(it["location"]) }
+            "Animals" -> Data.animals.flatMap { locationValues(it["location"]) }
+            else -> emptyList()
+        }.distinct().sortedBy { Data.key(it) }
+        val options = if (locations.isEmpty()) emptyList() else listOf("All locations") + locations
+        val old = locationFilter.selectedItem?.toString()
+        locationFilter.removeAllItems()
+        options.forEach { locationFilter.addItem(it) }
+        locationFilter.selectedItem = if (old in options) old else options.firstOrNull()
+        locationFilter.isVisible = options.isNotEmpty()
+        updatingFilters = false
+    }
+
+    private fun locationValues(value: String): List<String> =
+        value.split(Patterns.locationDelimiters)
+            .map(String::trim)
+            .filter { it.isNotBlank() && !it.equals("N/A", true) }
+
     private fun spotValues(s: String): List<String> {
         val v = s.trim()
         if (v.isBlank()) return emptyList()
         if (v.contains("any", true)) return listOf("Any")
-        return Regex("Spot\\s*#?([0-9]+)", RegexOption.IGNORE_CASE).findAll(v).map { "Spot ${it.groupValues[1]}" }.toList()
+        return Patterns.fishingSpot.findAll(v).map { "Spot ${it.groupValues[1]}" }.toList()
     }
 
     private fun sortFieldsForPage(): List<Pair<String, String>> = when (current) {
         "Goods" -> listOf("level" to "Unlock level", "name" to "Name", "max price" to "Max price", "time" to "Production time", "source" to "Source location", "xp" to "Experience")
-        "Machines" -> listOf("level" to "Unlock level", "name" to "Name", "size" to "Size", "quantity" to "Quantity", "time" to "Production time")
-        "Pets" -> listOf("level" to "Unlock level", "name" to "Name", "voucher cost" to "Voucher cost", "housing" to "Housing")
+        "Machines" -> listOf("level" to "Unlock level", "name" to "Name", "size" to "Size", "quantity" to "Quantity", "time" to "Production time", "xp" to "Construction XP")
+        "Pets" -> listOf("level" to "Unlock level", "name" to "Name", "voucher cost" to "Voucher cost", "shelter" to "Shelter", "feed" to "Feed")
         "Animals" -> listOf("level" to "Unlock level", "name" to "Name", "duration" to "Duration")
-        "Fish" -> listOf("fish" to "Name", "spot" to "Fishing spot", "main lure" to "Main bait", "exp." to "Experience")
+        "Fishes" -> listOf("name" to "Name", "spot" to "Fishing spot", "main lure" to "Main bait", "exp." to "Experience")
         "Trees & Bushes" -> listOf("level" to "Unlock level", "name" to "Name", "type" to "Type", "plantprice" to "Plant price", "growth time" to "Fruit growth time")
         "Sanctuary" -> listOf("unlock order" to "Unlock order", "name" to "Name")
         "Town" -> listOf("reputation" to "Reputation", "price" to "Price", "name" to "Name")
+        "Shelters" -> listOf("level" to "Unlock level", "name" to "Name", "type" to "Type")
+        "Non-goods" -> listOf("order" to "Order", "name" to "Name")
         else -> listOf("name" to "Name")
     }
 
@@ -1233,6 +1246,7 @@ class App : JFrame("Hay Day Wiki") {
         search.putClientProperty("JTextField.placeholderText", Data.tr("Search name, source, ingredients", chinese))
         search.isVisible = current != "Tools"
         setCategories()
+        setLocationOptions()
         
         navButtons.forEach { (n, b) ->
             b.putClientProperty("active", n == current)
@@ -1250,9 +1264,7 @@ class App : JFrame("Hay Day Wiki") {
         sortBar.removeAll()
         if (current != "Tools") {
             sortFields.forEach { (key, en) ->
-                val title = if (chinese) {
-                    fieldLabel(key)
-                } else en
+                val title = if (chinese) fieldLabel(key) else en
                 val arrow = if (sortKey == key) (if (sortDescending) "  ↓" else "  ↑") else ""
                 
                 val b = JButton(title + arrow)
@@ -1289,23 +1301,41 @@ class App : JFrame("Hay Day Wiki") {
         if (current == "Tools") applyThemeToWindow(this, body)
     }
 
+    private val treeBushRows: List<Row> by lazy {
+        Data.crops.filter { it["type"].equals("tree", true) || it["type"].equals("bush", true) }.map { crop ->
+            Row(mapOf("name" to crop["source"].substringBefore(" (").trim(), "level" to crop["level"], "type" to crop["type"], "plantprice" to crop["plantprice"], "product" to crop["name"], "growth time" to crop["time"]))
+        }
+    }
+
+    private val machineRows: List<Row> by lazy {
+        Data.machines.groupBy { Data.machineBase(it["name"]) }.map { (machineName, variants) ->
+            val keys = variants.flatMap { it.values.keys }.distinct()
+            val summary = keys.mapNotNull { key ->
+                val values = variants.map { it[key].trim() }.filter(String::isNotBlank).distinct()
+                values.takeIf { it.isNotEmpty() }?.let { key to it.joinToString(", ") }
+            }.toMap()
+            Row(summary + ("name" to machineName))
+        }
+    }
+
     private fun rowsForPage(): List<Row> = when (current) {
         "Goods" -> Data.goods
-        "Machines" -> Data.machines.groupBy { Data.machineBase(it["name"]) }.map { (n, g) ->
-            Row(g.first().values + mapOf(
-                "name" to n,
-                "quantity" to (g.firstOrNull { it["quantity"].isNotBlank() }?.get("quantity").orEmpty())
-            ))
-        }
+        "Machines" -> machineRows
         "Pets" -> Data.pets
         "Animals" -> Data.animals
-        "Fish" -> Data.fish
-        "Trees & Bushes" -> Data.crops.filter { it["type"].equals("tree", true) || it["type"].equals("bush", true) }.map { crop ->
-            val sourceName = crop["source"].substringBefore(" (").trim()
-            Row(mapOf("name" to sourceName, "type" to crop["type"], "plantprice" to crop["plantprice"], "product" to crop["name"], "growth time" to crop["time"]))
-        }
+        "Fishes" -> Data.fishes
+        "Trees & Bushes" -> treeBushRows
         "Sanctuary" -> Data.sanctuary.mapIndexed { i, r -> Row(r.values + mapOf("unlock order" to (r["unlock order"].ifBlank { (i + 1).toString() }))) }
         "Town" -> Data.buildings
+        "Shelters" -> Data.shelters.map { shelter ->
+            Row(mapOf(
+                "name" to shelter.name,
+                "level" to shelter.unlockLevel.takeIf { it != Int.MAX_VALUE }?.toString().orEmpty(),
+                "type" to shelter.types.joinToString(" / "),
+                "shelter price" to shelter.prices.joinToString(", ")
+            ))
+        }
+        "Non-goods" -> Data.others.mapIndexed { index, row -> Row(row.values + ("order" to (index + 1).toString())) }
         else -> Data.others
     }
 
@@ -1314,21 +1344,30 @@ class App : JFrame("Hay Day Wiki") {
     // Shared crop lookup used by both item and detail image resolution.
     private fun isCropName(n: String) = Data.cropByName.containsKey(Data.key(n))
     private fun itemImageKind(name: String) = if (isCropName(name)) "crops" else "goods"
+    private fun matchingMachineName(name: String): String? =
+        Data.machines.firstOrNull { Data.key(Data.machineBase(it["name"])) == Data.key(name) }
+            ?.let { Data.machineBase(it["name"]) }
 
     private fun kindFor(name: String, type: String) = when (type) {
         "Machines" -> "machine"
         "Goods" -> if (isCropName(name)) "crops" else "goods"
         "Pets" -> "pets"
         "Animals" -> "animals"
-        "Fish" -> "fish"
+        "Fishes" -> "fish"
         "Trees & Bushes" -> "crops"
         "Sanctuary" -> "sanctuary"
+        "Shelters" -> if (matchingMachineName(name) != null) "machine" else "shelter"
         "Town" -> "town"
         "Others", "Non-goods" -> "non_goods"
         else -> "non_goods"
     }
 
     private fun categoryMatch(r: Row, n: String): Boolean {
+        if (current == "Machines" || current == "Animals") {
+            val selectedLocation = locationFilter.selectedItem?.toString()
+            if (selectedLocation != null && selectedLocation != "All locations" &&
+                locationValues(r["location"]).none { it.equals(selectedLocation, true) }) return false
+        }
         val c = category.selectedItem?.toString() ?: return true
         if (c.startsWith("All ")) return true
         
@@ -1344,8 +1383,10 @@ class App : JFrame("Hay Day Wiki") {
                 else -> true
             }
         }
+        if (current == "Pets") return r["shelter"].equals(c, true)
         if (current == "Trees & Bushes") return r["type"].equals(c, true)
-        if (current == "Fish") {
+        if (current == "Shelters") return r["type"].split(" / ").contains(c)
+        if (current == "Fishes") {
             val selected = category.selectedItem?.toString() ?: return true
             val spots = spotValues(r["spot"])
             return if (selected == "Any") spots.contains("Any") else spots.contains(selected) || spots.contains("Any")
@@ -1381,7 +1422,8 @@ class App : JFrame("Hay Day Wiki") {
                 "spot" -> spotOrder(a["spot"]).compareTo(spotOrder(b["spot"]))
                 "plantprice", "voucher cost" -> numeric(a[sortKey]).compareTo(numeric(b[sortKey]))
                 "size" -> areaValue(a["size"]).compareTo(areaValue(b["size"]))
-                "housing" -> a["housing"].compareTo(b["housing"], true)
+                "shelter", "feed" -> a[sortKey].compareTo(b[sortKey], true)
+                "order" -> numeric(a["order"]).compareTo(numeric(b["order"]))
                 "unlock order" -> numeric(a["unlock order"]).compareTo(numeric(b["unlock order"]))
                 else -> numeric(a[sortKey]).compareTo(numeric(b[sortKey]))
             }
@@ -1429,7 +1471,9 @@ class App : JFrame("Hay Day Wiki") {
             
             tile.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             val click = object : MouseAdapter() {
-                override fun mouseClicked(e: MouseEvent) { showDetail(n, r, type) }
+                override fun mouseClicked(e: MouseEvent) {
+                    if (type == "Shelters") showNamed(n, type) else showDetail(n, r, type)
+                }
                 override fun mouseEntered(e: MouseEvent) {
                     tile.background = ThemePalette.hover
                     tile.repaint()
@@ -1466,7 +1510,7 @@ class App : JFrame("Hay Day Wiki") {
 
     private fun localizedTime(value: String): String {
         if (!chinese) return value
-        return Regex("([0-9]+(?:\\.[0-9]+)?)\\s*(days?|d|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\\b", RegexOption.IGNORE_CASE).replace(value) { m ->
+        return Patterns.duration.replace(value) { m ->
             val unit = m.groupValues[2].lowercase()
             m.groupValues[1] + when {
                 unit.startsWith("d") -> Data.tr("days", true)
@@ -1479,7 +1523,7 @@ class App : JFrame("Hay Day Wiki") {
 
     private fun localizedMasteryText(value: String): String {
         if (!chinese || value.isBlank()) return value
-        val m = Regex("^Achieved after\\s+(.+?)\\.$", RegexOption.IGNORE_CASE).matchEntire(value.trim())
+        val m = Patterns.masteryDuration.matchEntire(value.trim())
         return if (m != null) Data.tr("achieved after", true) + " " + localizedTime(m.groupValues[1]) else localizedTime(value)
     }
 
@@ -1490,7 +1534,7 @@ class App : JFrame("Hay Day Wiki") {
             "tree" -> Data.tr("tree", true)
             "bush" -> Data.tr("bush", true)
             "crop" -> Data.tr("crop", true)
-            else -> Data.tr(value, true)
+            else -> value.split(" / ").joinToString(" / ") { Data.tr(it, true) }
         }
         "circle size" -> when (value.lowercase()) {
             "small" -> Data.tr("small", true)
@@ -1510,17 +1554,16 @@ class App : JFrame("Hay Day Wiki") {
     private fun spotOrder(s: String) = if (s.contains("any", true)) 0.0 else numeric(s)
 
     private fun areaValue(s: String): Double {
-        val m = Regex("([0-9.]+)\\s*[x×]\\s*([0-9.]+)", RegexOption.IGNORE_CASE).find(s)
+        val m = Patterns.area.find(s)
         return if (m != null) (m.groupValues[1].toDoubleOrNull() ?: 0.0) * (m.groupValues[2].toDoubleOrNull() ?: 0.0) else numeric(s)
     }
 
-    private fun numeric(s: String) = Regex("[0-9]+(?:\\.[0-9]+)?").find(s.replace(",", ""))?.value?.toDoubleOrNull() ?: 0.0
+    private fun numeric(s: String) = Patterns.number.find(s.replace(",", ""))?.value?.toDoubleOrNull() ?: 0.0
 
     private fun timeValue(s: String): Double {
-        val rx = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*(days?|d|hours?|hrs?|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\\b", RegexOption.IGNORE_CASE)
-        val matches = rx.findAll(s).toList()
-        if (matches.isEmpty()) return numeric(s)
-        return matches.sumOf { m ->
+        var found = false
+        val total = Patterns.duration.findAll(s).sumOf { m ->
+            found = true
             val n = m.groupValues[1].toDoubleOrNull() ?: 0.0
             when (m.groupValues[2].lowercase().first()) {
                 'd' -> n * 86400
@@ -1529,6 +1572,7 @@ class App : JFrame("Hay Day Wiki") {
                 else -> n
             }
         }
+        return if (found) total else numeric(s)
     }
 
     private fun showDetail(n: String, r: Row, type: String) {
@@ -1581,27 +1625,31 @@ class App : JFrame("Hay Day Wiki") {
         left.layout = BoxLayout(left, BoxLayout.Y_AXIS)
         left.border = EmptyBorder(10, 12, 10, 8)
         
-        val fields = if (type == "Animals") {
-            listOf("level", "duration", "housing price", "animal price").map { key -> key to (r.values[key]?.takeIf { it.isNotBlank() } ?: "—") }
-        } else if (type == "Non-goods" || type == "Others") {
-            emptyList()
-        } else r.values.filter {
-            it.value.isNotBlank() &&
-                it.key !in setOf("name", "animal name", "product name", "product", "fish") &&
-                (it.key != "unlock order" || type == "Sanctuary") &&
-                (type != "Pets" || it.key != "voucher cost")
-        }.map { it.key to it.value }
+        val fields = when (type) {
+            "Animals" -> listOf("level", "duration", "shelter price", "animal price")
+                .map { key -> key to (r.values[key]?.takeIf(String::isNotBlank) ?: "—") }
+            "Shelters" -> listOf("level", "type", "shelter price")
+                .map { key -> key to (r.values[key]?.takeIf(String::isNotBlank) ?: "—") }
+            "Non-goods", "Others" -> emptyList()
+            else -> r.values.filter {
+                it.value.isNotBlank() &&
+                    it.key !in setOf("name", "animal name", "product name", "product", "fish") &&
+                    (it.key != "unlock order" || type == "Sanctuary") &&
+                    (type != "Pets" || it.key !in setOf("voucher cost", "shelter", "feed"))
+            }.map { it.key to it.value }
+        }
         val info = JPanel()
         info.background = WHITE
         info.layout = BoxLayout(info, BoxLayout.Y_AXIS)
         info.border = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), EmptyBorder(10, 12, 10, 12))
         
         var productTimeLabel: JLabel? = null
-        fields.toList().forEach { (k, v) ->
+        fields.forEach { (k, v) ->
             val row = JPanel(BorderLayout(10, 0))
             row.background = WHITE
             row.border = EmptyBorder(4, 0, 4, 0)
-            val l = JLabel(fieldLabel(k))
+            val labelText = if (type == "Machines" && k == "xp") Data.tr("Construction XP", chinese) else fieldLabel(k)
+            val l = JLabel(labelText)
             l.foreground = MUTED
             l.font = Font("Dialog", Font.PLAIN, 16)
             l.preferredSize = Dimension(118, 26)
@@ -1712,11 +1760,20 @@ class App : JFrame("Hay Day Wiki") {
             left.add(Box.createVerticalStrut(10))
             left.add(linkSection(Data.tr("ANIMAL PRODUCT", chinese), listOf(r["product name"] to ""), "Goods"))
         }
+        if ((type == "Animals" || type == "Pets") && r["shelter"].isNotBlank()) {
+            left.add(Box.createVerticalStrut(10))
+            left.add(linkSection(Data.tr("Shelter", chinese), listOf(r["shelter"] to ""), "Shelters"))
+        }
         if (type == "Pets") {
             val vouchers = parseVoucherCost(r["voucher cost"])
             if (vouchers.isNotEmpty()) {
                 left.add(Box.createVerticalStrut(10))
                 left.add(linkSection(Data.tr("VOUCHER COST", chinese), vouchers, "Others"))
+            }
+            val feed = parseItemAmounts(r["feed"])
+            if (feed.isNotEmpty()) {
+                left.add(Box.createVerticalStrut(10))
+                left.add(linkSection(Data.tr("FEED", chinese), feed, "Goods"))
             }
         }
 
@@ -1732,10 +1789,27 @@ class App : JFrame("Hay Day Wiki") {
         right.border = EmptyBorder(10, 8, 10, 12)
         
         if (type == "Goods") {
+            val producingAnimals = Data.animalsForProduct(n)
             val ing = Data.ingredients(n)
             val out = Data.outputs(n)
+            if (producingAnimals.isNotEmpty()) {
+                right.add(linkSection(
+                    Data.tr("PRODUCED BY ANIMALS", chinese),
+                    producingAnimals.map { it to "" },
+                    "Animals"
+                ))
+            }
             if (ing.isNotEmpty()) right.add(linkSection(Data.tr("RAW MATERIALS", chinese), ing.map { (ingredient, quantity) -> ingredient to "× $quantity" }, "Goods"))
             if (out.isNotEmpty()) right.add(linkSection(Data.tr("USED IN / PRODUCTS", chinese), out.map { it to "" }, "Goods"))
+        }
+        if (type == "Shelters") {
+            val shelter = Data.shelters.firstOrNull { Data.key(it.name) == Data.key(n) }
+            if (shelter?.animalNames?.isNotEmpty() == true) {
+                right.add(linkSection(Data.tr("Animals", chinese), shelter.animalNames.map { it to "" }, "Animals"))
+            }
+            if (shelter?.petNames?.isNotEmpty() == true) {
+                right.add(linkSection(Data.tr("Pets", chinese), shelter.petNames.map { it to "" }, "Pets"))
+            }
         }
         if (type == "Non-goods" || type == "Others") {
             val outputs = Data.outputs(n)
@@ -1795,7 +1869,7 @@ class App : JFrame("Hay Day Wiki") {
         if (type == "Trees & Bushes" && r["product"].isNotBlank()) {
             right.add(linkSection(Data.tr("HARVEST", chinese), listOf(r["product"] to ""), "Goods"))
         }
-        if (type == "Fish") {
+        if (type == "Fishes") {
             val baits = listOf(r["main lure"], r["other lure"]).filter { it.isNotBlank() }.distinct()
             val spot = r["spot"].ifBlank { "Any" }
             val baitSection = if (baits.isNotEmpty()) {
@@ -1837,7 +1911,7 @@ class App : JFrame("Hay Day Wiki") {
             d.add(detailScroll(left), BorderLayout.CENTER)
         } else {
             val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, detailScroll(left), detailScroll(right))
-            split.resizeWeight = if (type == "Fish") 0.27 else 0.50
+            split.resizeWeight = if (type == "Fishes") 0.27 else 0.50
             split.border = null
             split.dividerSize = 5
             split.background = BG
@@ -1950,6 +2024,8 @@ class App : JFrame("Hay Day Wiki") {
             val iconKind = when (type) {
                 "Machines" -> "machine"
                 "Pets" -> "pets"
+                "Animals" -> "animals"
+                "Shelters" -> if (matchingMachineName(item) != null) "machine" else "shelter"
                 "Building Supplies" -> buildingImageKind(item)
                 "Others" -> "non_goods"
                 else -> itemImageKind(item)
@@ -2016,11 +2092,25 @@ class App : JFrame("Hay Day Wiki") {
     }
 
     private fun showNamed(n: String, type: String) {
+        if (type == "Shelters") {
+            matchingMachineName(n)?.let {
+                showMachine(it)
+                return
+            }
+        }
         val r = when (type) {
             "Animals" -> Data.animals.firstOrNull { Data.key(it["animal name"]) == Data.key(n) }
-            "Fish" -> Data.fish.firstOrNull { Data.key(it["fish"]) == Data.key(n) }
-            "Trees & Bushes" -> Data.crops.filter { it["type"].equals("tree", true) || it["type"].equals("bush", true) }.map { crop -> Row(mapOf("name" to crop["source"].substringBefore(" (").trim(), "type" to crop["type"], "plantprice" to crop["plantprice"], "product" to crop["name"], "growth time" to crop["time"])) }.firstOrNull { Data.key(it["name"]) == Data.key(n) }
+            "Fishes" -> Data.fishes.firstOrNull { Data.key(it["fish"]) == Data.key(n) }
+            "Trees & Bushes" -> treeBushRows.firstOrNull { Data.key(it["name"]) == Data.key(n) }
             "Pets" -> Data.pets.firstOrNull { Data.key(it["name"]) == Data.key(n) }
+            "Shelters" -> Data.shelters.firstOrNull { Data.key(it.name) == Data.key(n) }?.let { shelter ->
+                Row(mapOf(
+                    "name" to shelter.name,
+                    "level" to shelter.unlockLevel.takeIf { it != Int.MAX_VALUE }?.toString().orEmpty(),
+                    "type" to shelter.types.joinToString(" / "),
+                    "shelter price" to shelter.prices.joinToString(", ")
+                ))
+            }
             "Sanctuary" -> Data.sanctuary.firstOrNull { Data.key(it["name"]) == Data.key(n) }
             "Others", "Non-goods" -> Data.others.firstOrNull { Data.key(it["name"]) == Data.key(n) }
             "Crops" -> Data.crops.firstOrNull { Data.key(it["name"]) == Data.key(n) }
@@ -2039,12 +2129,16 @@ class App : JFrame("Hay Day Wiki") {
         render()
     }
 
-    private fun parseVoucherCost(value: String): List<Pair<String, String>> =
+    private fun parseItemAmounts(value: String): List<Pair<String, String>> =
         value.split('/').mapNotNull { part ->
-            Regex("^\\s*(\\d+)\\s+(.+?)\\s*$").matchEntire(part)?.let {
-                it.groupValues[2] to it.groupValues[1]
+            Patterns.itemAmount.matchEntire(part)?.let {
+                it.groupValues[2].takeIf(String::isNotBlank)?.let { item ->
+                    item to it.groupValues[1]
+                }
             }
         }
+
+    private fun parseVoucherCost(value: String): List<Pair<String, String>> = parseItemAmounts(value)
 
     private fun buildingImageKind(building: String): String =
         if (Data.buildings.any { Data.key(it["name"]) == Data.key(building) }) "town" else "non_goods"
@@ -2065,7 +2159,7 @@ class App : JFrame("Hay Day Wiki") {
     }
 
     private fun showMachine(n: String) {
-        val r = Data.machines.firstOrNull { Data.key(Data.machineBase(it["name"])) == Data.key(n) } ?: Row(mapOf("name" to n))
+        val r = machineRows.firstOrNull { Data.key(it["name"]) == Data.key(n) } ?: Row(mapOf("name" to n))
         showDetail(n, r, "Machines")
     }
 
@@ -2163,14 +2257,6 @@ class App : JFrame("Hay Day Wiki") {
             preferredSize = Dimension(250, 36)
             minimumSize = Dimension(250, 36)
             maximumSize = Dimension(250, 36)
-            renderer = object : DefaultListCellRenderer() {
-                override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int, isSelected: Boolean, cellHasFocus: Boolean): Component {
-                    val c = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus) as JLabel
-                    c.text = Data.tr(value?.toString().orEmpty(), chinese)
-                    c.font = Font("Dialog", Font.PLAIN, 17)
-                    return c
-                }
-            }
         }
         val target = input("100")
         addRow(harvestCard, Data.tr("Planting plots", chinese), plots)
@@ -2370,14 +2456,6 @@ class App : JFrame("Hay Day Wiki") {
             .filter { it.isNotBlank() }.distinctBy { Data.key(it) }.sortedBy { Data.key(it) }
         val cb = JComboBox(machines.toTypedArray()).apply {
             font = Font("Dialog", Font.PLAIN, 17)
-            renderer = object : DefaultListCellRenderer() {
-                override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int, isSelected: Boolean, cellHasFocus: Boolean): Component {
-                    val c = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus) as JLabel
-                    c.text = Data.tr(value?.toString().orEmpty(), chinese)
-                    c.font = Font("Dialog", Font.PLAIN, 17)
-                    return c
-                }
-            }
         }
         val cur = JSpinner(SpinnerNumberModel(2, 1, 9, 1))
         val target = JSpinner(SpinnerNumberModel(9, 1, 9, 1))
@@ -2410,7 +2488,8 @@ class App : JFrame("Hay Day Wiki") {
         val duck = listOf(51000, 59000, 72000, 90000, 115000)
         
         fun calc() {
-            val m = cb.selectedItem.toString()
+            val m = cb.selectedItem?.toString().orEmpty()
+            val mKey = Data.key(m)
             val c = (cur.value as Number).toInt()
             val t = (target.value as Number).toInt()
             if (t <= c) {
@@ -2419,9 +2498,13 @@ class App : JFrame("Hay Day Wiki") {
             }
             var dia = 0
             var coins = 0L
-            val costs = if (m == "Net Maker" || m == "Lure Workbench") special else normal
-            val coinCosts = if (m == "Lobster Pool") lobster else if (m == "Duck Salon") duck else emptyList()
-            val base = if (m == "Lobster Pool" || m == "Duck Salon") 1 else 2
+            val costs = if (mKey == "net_maker" || mKey == "lure_workbench") special else normal
+            val coinCosts = when (mKey) {
+                "lobster_pool" -> lobster
+                "duck_salon" -> duck
+                else -> emptyList()
+            }
+            val base = if (mKey == "lobster_pool" || mKey == "duck_salon") 1 else 2
             var slot = c + 1
             while (slot <= t) {
                 val idx = slot - base - 1
@@ -2572,7 +2655,7 @@ class App : JFrame("Hay Day Wiki") {
             for (level in s until t) total += xpForLevel(level)
             summary.text = if (chinese) {
                 Data.tr("{0} → {1}: {2} XP required", true).replace("{0}", s.toString()).replace("{1}", t.toString()).replace("{2}", total.toString()) +
-                    "\\n" + Data.tr("From level {0} to {1}: {2} XP", true).replace("{0}", t.toString()).replace("{1}", (t + 1).toString()).replace("{2}", xpForLevel(t).toString())
+                    "\n" + Data.tr("From level {0} to {1}: {2} XP", true).replace("{0}", t.toString()).replace("{1}", (t + 1).toString()).replace("{2}", xpForLevel(t).toString())
             } else {
                 "$s → $t: $total XP required\nFrom level $t to ${t + 1}: ${xpForLevel(t)} XP"
             }
@@ -2877,7 +2960,11 @@ class App : JFrame("Hay Day Wiki") {
                     c.border = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ThemePalette.controlBorder, 1, true), EmptyBorder(5, 9, 5, 9))
                     c.renderer = object : DefaultListCellRenderer() {
                         override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int, isSelected: Boolean, cellHasFocus: Boolean): Component {
-                            val display = if (value is Row) Data.tr(name(value), chinese) else value?.toString().orEmpty()
+                            val display = when (value) {
+                                is Row -> Data.tr(name(value), chinese)
+                                null -> ""
+                                else -> Data.tr(value.toString(), chinese)
+                            }
                             return super.getListCellRendererComponent(list, display, index, isSelected, cellHasFocus).also {
                                 it.background = if (isSelected) ThemePalette.selection else ThemePalette.input
                                 it.foreground = if (isSelected) ThemePalette.selectionText else INK
