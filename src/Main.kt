@@ -297,6 +297,7 @@ private object Patterns {
     val area = Regex("([0-9.]+)\\s*[x×]\\s*([0-9.]+)", RegexOption.IGNORE_CASE)
     val number = Regex("[0-9]+(?:\\.[0-9]+)?")
     val itemAmount = Regex("^\\s*(?:(\\d+)\\s+)?(.+?)\\s*$")
+    val htmlBreaks = Regex("[&<>]")
 }
 
 object Data {
@@ -753,6 +754,7 @@ class App : JFrame("Hay Day Wiki") {
         val root = JPanel(BorderLayout())
         root.background = BG
         contentPane.add(root)
+        installKeyboardControls()
 
         // Sidebar
         val side = JPanel(BorderLayout())
@@ -890,6 +892,82 @@ class App : JFrame("Hay Day Wiki") {
     private fun updateThemeButton() {
         themeButton.text = if (darkMode) "☀  ${Data.tr("Day", chinese)}" else "☾  ${Data.tr("Night", chinese)}"
         themeButton.toolTipText = Data.tr("Switch theme", chinese)
+    }
+
+    private fun installKeyboardControls() {
+        val inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+        val actions = rootPane.actionMap
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), "catalog.pageDown")
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), "catalog.pageUp")
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, KeyEvent.CTRL_DOWN_MASK), "catalog.focusSearch")
+        actions.put("catalog.pageDown", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = scrollCurrentView(1)
+        })
+        actions.put("catalog.pageUp", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = scrollCurrentView(-1)
+        })
+        actions.put("catalog.focusSearch", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) {
+                if (search.isVisible) search.requestFocusInWindow()
+            }
+        })
+    }
+
+    private fun scrollCurrentView(direction: Int) {
+        fun findScrollPane(component: Component): JScrollPane? {
+            if (component is JScrollPane) return component
+            if (component is Container) {
+                component.components.forEach { child ->
+                    findScrollPane(child)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        val focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+        var ancestor = focused
+        while (ancestor != null && ancestor !is JScrollPane) ancestor = ancestor.parent
+        val scroll = if (ancestor is JScrollPane) ancestor else findScrollPane(body) ?: return
+        scrollView(scroll, direction)
+    }
+
+    private fun bindPageNavigation(scroll: JScrollPane) {
+        val inputMap = scroll.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), "catalog.pageDown")
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), "catalog.pageUp")
+        scroll.actionMap.put("catalog.pageDown", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = scrollView(scroll, 1)
+        })
+        scroll.actionMap.put("catalog.pageUp", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = scrollView(scroll, -1)
+        })
+    }
+
+    private fun scrollView(scroll: JScrollPane, direction: Int) {
+        val viewport = scroll.viewport
+        val view = viewport.view ?: return
+        val extent = viewport.extentSize
+        val maximumY = (view.height - extent.height).coerceAtLeast(0)
+        val nextY = (viewport.viewPosition.y + direction * (extent.height * 0.85).toInt())
+            .coerceIn(0, maximumY)
+        viewport.viewPosition = Point(viewport.viewPosition.x, nextY)
+    }
+
+    private fun enableKeyboardActivation(component: JComponent, accessibleName: String, action: () -> Unit) {
+        component.isFocusable = true
+        component.accessibleContext.accessibleName = accessibleName
+        component.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "activate")
+        component.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "activate")
+        component.actionMap.put("activate", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = action()
+        })
+        val originalBorder = component.border
+        component.addFocusListener(object : FocusAdapter() {
+            override fun focusGained(e: FocusEvent) {
+                component.border = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT, 1), originalBorder)
+            }
+            override fun focusLost(e: FocusEvent) { component.border = originalBorder }
+        })
     }
 
     private fun applyTheme() {
@@ -1167,7 +1245,8 @@ class App : JFrame("Hay Day Wiki") {
             "per boat crate" to "Per boat crate", "duration" to "Duration", "growth time" to "Fruit growth time",
             "type" to "Type", "size" to "Size", "plantprice" to "Plant price", "product" to "Product",
             "main lure" to "Main bait", "other lure" to "Alternative bait", "circle size" to "Circle size",
-            "spot" to "Fishing spot", "weight class" to "Weight class", "unlock order" to "Unlock order",
+            "circle number" to "Circle number", "spot" to "Fishing spot", "weight class" to "Weight class",
+            "speed" to "Speed", "machine price" to "Price", "unlock order" to "Unlock order",
             "plant price" to "Plant price", "shelter price" to "Shelter Price", "animal price" to "Animal Price", "reputation" to "Reputation",
             "voucher cost" to "Voucher cost", "shelter" to "Shelter", "feed" to "Feed",
             "construction xp" to "Construction XP", "order" to "Order", "location" to "Location",
@@ -1223,16 +1302,29 @@ class App : JFrame("Hay Day Wiki") {
     private fun spotValues(s: String): List<String> {
         val v = s.trim()
         if (v.isBlank()) return emptyList()
-        if (v.contains("any", true)) return listOf("Any")
-        return Patterns.fishingSpot.findAll(v).map { "Spot ${it.groupValues[1]}" }.toList()
+        return v.split('/').mapNotNull { part ->
+            val spot = part.trim()
+            when {
+                spot.equals("Any", true) -> "Any"
+                else -> Patterns.fishingSpot.find(spot)?.groupValues?.get(1)?.let { "Spot $it" }
+            }
+        }.distinct()
     }
 
     private fun sortFieldsForPage(): List<Pair<String, String>> = when (current) {
         "Goods" -> listOf("level" to "Unlock level", "name" to "Name", "max price" to "Max price", "time" to "Production time", "source" to "Source location", "xp" to "Experience")
-        "Machines" -> listOf("level" to "Unlock level", "name" to "Name", "size" to "Size", "quantity" to "Quantity", "time" to "Production time", "xp" to "Construction XP")
+        "Machines" -> listOf("level" to "Unlock level", "name" to "Name", "machine price" to "Price", "size" to "Size", "quantity" to "Quantity", "time" to "Production time", "xp" to "Construction XP")
         "Pets" -> listOf("level" to "Unlock level", "name" to "Name", "voucher cost" to "Voucher cost", "shelter" to "Shelter", "feed" to "Feed")
         "Animals" -> listOf("level" to "Unlock level", "name" to "Name", "duration" to "Duration")
-        "Fishes" -> listOf("name" to "Name", "spot" to "Fishing spot", "main lure" to "Main bait", "exp." to "Experience")
+        "Fishes" -> listOf(
+            "name" to "Name",
+            "spot" to "Fishing spot",
+            "weight class" to "Weight",
+            "speed" to "Speed",
+            "circle size" to "Circle size",
+            "main lure" to "Main bait",
+            "exp." to "Experience"
+        )
         "Trees & Bushes" -> listOf("level" to "Unlock level", "name" to "Name", "type" to "Type", "plantprice" to "Plant price", "growth time" to "Fruit growth time")
         "Sanctuary" -> listOf("unlock order" to "Unlock order", "name" to "Name")
         "Town" -> listOf("reputation" to "Reputation", "price" to "Price", "name" to "Name")
@@ -1307,6 +1399,17 @@ class App : JFrame("Hay Day Wiki") {
         }
     }
 
+    private val shelterRows: List<Row> by lazy {
+        Data.shelters.map { shelter ->
+            Row(mapOf(
+                "name" to shelter.name,
+                "level" to shelter.unlockLevel.takeIf { it != Int.MAX_VALUE }?.toString().orEmpty(),
+                "type" to shelter.types.joinToString(" / "),
+                "shelter price" to shelter.prices.joinToString(", ")
+            ))
+        } + Row(mapOf("name" to "Field", "level" to "0", "type" to "Field"))
+    }
+
     private val machineRows: List<Row> by lazy {
         Data.machines.groupBy { Data.machineBase(it["name"]) }.map { (machineName, variants) ->
             val keys = variants.flatMap { it.values.keys }.distinct()
@@ -1314,7 +1417,8 @@ class App : JFrame("Hay Day Wiki") {
                 val values = variants.map { it[key].trim() }.filter(String::isNotBlank).distinct()
                 values.takeIf { it.isNotEmpty() }?.let { key to it.joinToString(", ") }
             }.toMap()
-            Row(summary + ("name" to machineName))
+            val maxPrice = variants.maxOfOrNull { numeric(it["max price"]) } ?: 0.0
+            Row(summary + mapOf("name" to machineName, "_sort max price" to maxPrice.toString()))
         }
     }
 
@@ -1327,14 +1431,7 @@ class App : JFrame("Hay Day Wiki") {
         "Trees & Bushes" -> treeBushRows
         "Sanctuary" -> Data.sanctuary.mapIndexed { i, r -> Row(r.values + mapOf("unlock order" to (r["unlock order"].ifBlank { (i + 1).toString() }))) }
         "Town" -> Data.buildings
-        "Shelters" -> Data.shelters.map { shelter ->
-            Row(mapOf(
-                "name" to shelter.name,
-                "level" to shelter.unlockLevel.takeIf { it != Int.MAX_VALUE }?.toString().orEmpty(),
-                "type" to shelter.types.joinToString(" / "),
-                "shelter price" to shelter.prices.joinToString(", ")
-            ))
-        }
+        "Shelters" -> shelterRows
         "Non-goods" -> Data.others.mapIndexed { index, row -> Row(row.values + ("order" to (index + 1).toString())) }
         else -> Data.others
     }
@@ -1356,7 +1453,11 @@ class App : JFrame("Hay Day Wiki") {
         "Fishes" -> "fish"
         "Trees & Bushes" -> "crops"
         "Sanctuary" -> "sanctuary"
-        "Shelters" -> if (matchingMachineName(name) != null) "machine" else "shelter"
+        "Shelters" -> when {
+            Data.key(name) == "field" -> "crops"
+            matchingMachineName(name) != null -> "machine"
+            else -> "shelter"
+        }
         "Town" -> "town"
         "Others", "Non-goods" -> "non_goods"
         else -> "non_goods"
@@ -1416,10 +1517,14 @@ class App : JFrame("Hay Day Wiki") {
         val ordered = filtered.sortedWith(Comparator { a, b ->
             val cmp = when (sortKey) {
                 "name", "fish" -> name(a).compareTo(name(b), true)
+                "machine price" -> numeric(a["_sort max price"]).compareTo(numeric(b["_sort max price"]))
                 "source", "source location" -> a[sortKey].compareTo(b[sortKey], true)
                 "time", "duration", "growth time" -> timeValue(a[sortKey]).compareTo(timeValue(b[sortKey]))
                 "type", "main lure" -> a[sortKey].compareTo(b[sortKey], true)
                 "spot" -> spotOrder(a["spot"]).compareTo(spotOrder(b["spot"]))
+                "weight class" -> fishWeightOrder(a["weight class"]).compareTo(fishWeightOrder(b["weight class"]))
+                "speed" -> fishSpeedOrder(a["speed"]).compareTo(fishSpeedOrder(b["speed"]))
+                "circle size" -> fishCircleSizeOrder(a["circle size"]).compareTo(fishCircleSizeOrder(b["circle size"]))
                 "plantprice", "voucher cost" -> numeric(a[sortKey]).compareTo(numeric(b[sortKey]))
                 "size" -> areaValue(a["size"]).compareTo(areaValue(b["size"]))
                 "shelter", "feed" -> a[sortKey].compareTo(b[sortKey], true)
@@ -1447,6 +1552,8 @@ class App : JFrame("Hay Day Wiki") {
             val tile = FluentTile(BorderLayout(2, 4))
             tile.background = WHITE
             tile.border = EmptyBorder(7, 7, 7, 7)
+            tile.isFocusable = true
+            tile.accessibleContext.accessibleName = Data.tr(n, chinese)
             tile.preferredSize = Dimension(178, 202)
             tile.minimumSize = Dimension(178, 202)
             tile.maximumSize = Dimension(178, 202)
@@ -1470,9 +1577,17 @@ class App : JFrame("Hay Day Wiki") {
             tile.add(caption, BorderLayout.SOUTH)
             
             tile.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            fun openEntry() {
+                when {
+                    type == "Shelters" && Data.key(n) == "field" -> showFieldCrops()
+                    type == "Shelters" -> showNamed(n, type)
+                    else -> showDetail(n, r, type)
+                }
+            }
+            enableKeyboardActivation(tile, Data.tr(n, chinese), ::openEntry)
             val click = object : MouseAdapter() {
                 override fun mouseClicked(e: MouseEvent) {
-                    if (type == "Shelters") showNamed(n, type) else showDetail(n, r, type)
+                    openEntry()
                 }
                 override fun mouseEntered(e: MouseEvent) {
                     tile.background = ThemePalette.hover
@@ -1503,13 +1618,29 @@ class App : JFrame("Hay Day Wiki") {
         scroll.viewport.background = BG
         scroll.verticalScrollBar.unitIncrement = 42
         scroll.verticalScrollBar.blockIncrement = 160
+        bindPageNavigation(scroll)
         return scroll
     }
 
-    private fun formatSpot(s: String): String = if (s.contains("any", true)) Data.tr("Any location", chinese) else Data.tr("Fishing spot {0}", chinese).replace("{0}", numeric(s).toInt().toString())
+    private fun formatSpot(s: String): String {
+        val locations = spotValues(s).map { spot ->
+            if (spot == "Any") Data.tr("Any location", chinese)
+            else Data.tr("Fishing spot {0}", chinese).replace("{0}", spot.substringAfter("Spot ").toIntOrNull()?.toString().orEmpty())
+        }
+        return "<html>${locations.joinToString("<br>") { escapeHtml(it) }}</html>"
+    }
+
+    private fun escapeHtml(value: String): String = Patterns.htmlBreaks.replace(value) {
+        when (it.value) {
+            "&" -> "&amp;"
+            "<" -> "&lt;"
+            else -> "&gt;"
+        }
+    }
 
     private fun localizedTime(value: String): String {
         if (!chinese) return value
+        if (value.equals("Instant", true)) return Data.tr("Instant", true)
         return Patterns.duration.replace(value) { m ->
             val unit = m.groupValues[2].lowercase()
             m.groupValues[1] + when {
@@ -1527,31 +1658,56 @@ class App : JFrame("Hay Day Wiki") {
         return if (m != null) Data.tr("achieved after", true) + " " + localizedTime(m.groupValues[1]) else localizedTime(value)
     }
 
-    private fun displayValue(key: String, value: String): String = if (!chinese) value else when (key.lowercase()) {
-        "time", "growth time", "duration" -> localizedTime(value)
-        "spot" -> formatSpot(value)
-        "type" -> when (value.lowercase()) {
-            "tree" -> Data.tr("tree", true)
-            "bush" -> Data.tr("bush", true)
-            "crop" -> Data.tr("crop", true)
-            else -> value.split(" / ").joinToString(" / ") { Data.tr(it, true) }
-        }
-        "circle size" -> when (value.lowercase()) {
-            "small" -> Data.tr("small", true)
-            "medium" -> Data.tr("medium", true)
-            "large" -> Data.tr("large", true)
+    private fun displayValue(key: String, value: String): String {
+        if (key.equals("spot", true)) return formatSpot(value)
+        if (!chinese) return value
+        return when (key.lowercase()) {
+            "time", "growth time", "duration" -> localizedTime(value)
+            "type" -> when (value.lowercase()) {
+                "tree" -> Data.tr("tree", true)
+                "bush" -> Data.tr("bush", true)
+                "crop" -> Data.tr("crop", true)
+                else -> value.split(" / ").joinToString(" / ") { Data.tr(it, true) }
+            }
+            "circle size" -> {
+                val size = value.substringBeforeLast(" (")
+                val suffix = value.takeIf { size != value }?.substringAfterLast(" (")?.let { " ($it" }.orEmpty()
+                Data.tr(size, true) + suffix
+            }
+            "weight class", "speed" -> Data.tr(value, true)
+            "circle number" -> value
             else -> Data.tr(value, true)
         }
-        "weight class" -> when (value.lowercase()) {
-            "light" -> Data.tr("light", true)
-            "medium" -> Data.tr("medium", true)
-            "heavy" -> Data.tr("heavy", true)
-            else -> Data.tr(value, true)
-        }
-        else -> Data.tr(value, true)
     }
 
-    private fun spotOrder(s: String) = if (s.contains("any", true)) 0.0 else numeric(s)
+    private fun fishWeightOrder(value: String): Int = when (value.lowercase()) {
+        "light" -> 0
+        "medium" -> 1
+        "heavy" -> 2
+        "very heavy" -> 3
+        else -> Int.MAX_VALUE
+    }
+
+    private fun fishSpeedOrder(value: String): Int = when (value.lowercase()) {
+        "full circle" -> 0
+        "slow" -> 1
+        "fast" -> 2
+        "very fast" -> 3
+        else -> Int.MAX_VALUE
+    }
+
+    private fun fishCircleSizeOrder(value: String): Int = when (value.lowercase()) {
+        "small" -> 0
+        "medium" -> 1
+        "large" -> 2
+        "event" -> 3
+        else -> Int.MAX_VALUE
+    }
+
+    private fun spotOrder(s: String): Double {
+        val spots = spotValues(s)
+        return if ("Any" in spots) 0.0 else spots.minOfOrNull { numeric(it) } ?: 0.0
+    }
 
     private fun areaValue(s: String): Double {
         val m = Patterns.area.find(s)
@@ -1573,6 +1729,22 @@ class App : JFrame("Hay Day Wiki") {
             }
         }
         return if (found) total else numeric(s)
+    }
+
+    private fun detailMetricIcon(type: String, key: String, value: String): String? {
+        if (value.isBlank() || value.equals("N/A", true) || value == "—") return null
+        val field = key.lowercase()
+        val icon = when {
+            field == "level" && type in setOf("Goods", "Machines", "Animals", "Pets", "Shelters", "Trees & Bushes") -> "Experience"
+            field in setOf("xp", "exp", "exp.") && type in setOf("Goods", "Machines", "Fishes") -> "Experience"
+            field in setOf("max price", "animal price", "shelter price", "price", "plantprice", "plant price") &&
+                type in setOf("Goods", "Machines", "Animals", "Shelters", "Trees & Bushes", "Town") -> "Coins"
+            field in setOf("time", "duration", "growth time") &&
+                type in setOf("Goods", "Machines", "Animals", "Trees & Bushes") -> "Clock"
+            field == "reputation" && type == "Town" -> "Reputation"
+            else -> null
+        }
+        return icon
     }
 
     private fun showDetail(n: String, r: Row, type: String) {
@@ -1633,6 +1805,8 @@ class App : JFrame("Hay Day Wiki") {
             "Non-goods", "Others" -> emptyList()
             else -> r.values.filter {
                 it.value.isNotBlank() &&
+                !(type == "Machines" && it.key == "_sort max price") &&
+                !(type == "Fishes" && it.key == "circle number") &&
                     it.key !in setOf("name", "animal name", "product name", "product", "fish") &&
                     (it.key != "unlock order" || type == "Sanctuary") &&
                     (type != "Pets" || it.key !in setOf("voucher cost", "shelter", "feed"))
@@ -1654,15 +1828,30 @@ class App : JFrame("Hay Day Wiki") {
             l.font = Font("Dialog", Font.PLAIN, 16)
             l.preferredSize = Dimension(118, 26)
             l.minimumSize = Dimension(105, 24)
-            val shownValue = if (type == "Goods" && k == "source") Data.cropByName[Data.key(n)]?.get("source")?.ifBlank { v } ?: v else v
+            val shownValue = when {
+                type == "Goods" && k == "source" -> Data.cropByName[Data.key(n)]?.get("source")?.ifBlank { v } ?: v
+                type == "Fishes" && k == "circle size" && r["circle number"].isNotBlank() -> "$v (${r["circle number"]})"
+                else -> v
+            }
             val value = JLabel(displayValue(k, shownValue))
             if (k == "time") productTimeLabel = value
-            value.foreground = INK
+            val isEventCircle = type == "Fishes" && k == "circle size" && v.substringBefore(" (").equals("Event", true)
+            value.foreground = if (isEventCircle) {
+                if (darkMode) Color(255, 190, 96) else Color(174, 83, 0)
+            } else INK
             value.font = Font("Dialog", Font.BOLD, 16)
+            if (isEventCircle) value.font = Font("Dialog", Font.BOLD, 17)
             row.add(l, BorderLayout.WEST)
-            row.add(value, BorderLayout.CENTER)
+            val valuePanel = JPanel(FlowLayout(FlowLayout.LEFT, 5, 0))
+            valuePanel.background = WHITE
+            valuePanel.add(value)
+            detailMetricIcon(type, k, v)?.let { iconName ->
+                valuePanel.add(Images.icon(iconName, "non_goods", 20))
+            }
+            row.add(valuePanel, BorderLayout.CENTER)
             row.alignmentX = Component.LEFT_ALIGNMENT
-            row.maximumSize = Dimension(Int.MAX_VALUE, 34)
+            val rowHeight = if (k == "spot") maxOf(34, value.preferredSize.height + 8) else 34
+            row.maximumSize = Dimension(Int.MAX_VALUE, rowHeight)
             info.add(row)
         }
         
@@ -1799,7 +1988,12 @@ class App : JFrame("Hay Day Wiki") {
                     "Animals"
                 ))
             }
-            if (ing.isNotEmpty()) right.add(linkSection(Data.tr("RAW MATERIALS", chinese), ing.map { (ingredient, quantity) -> ingredient to "× $quantity" }, "Goods"))
+            if (ing.isNotEmpty()) right.add(linkSection(
+                Data.tr("RAW MATERIALS", chinese),
+                ing.map { (ingredient, quantity) -> ingredient to "× $quantity" },
+                "Goods",
+                emphasizeQuantity = true
+            ))
             if (out.isNotEmpty()) right.add(linkSection(Data.tr("USED IN / PRODUCTS", chinese), out.map { it to "" }, "Goods"))
         }
         if (type == "Shelters") {
@@ -1893,7 +2087,7 @@ class App : JFrame("Hay Day Wiki") {
             spotCard.add(title, BorderLayout.NORTH)
             val spotImage = Images.photo("fishing_spots", "fish", 760, 520)
             spotCard.add(spotImage, BorderLayout.CENTER)
-            val spotText = JLabel(if (chinese) formatSpot(spot) else spot)
+            val spotText = JLabel(formatSpot(spot))
             spotText.foreground = INK
             spotText.font = Font("Dialog", Font.BOLD, 16)
             spotCard.add(spotText, BorderLayout.SOUTH)
@@ -1904,6 +2098,7 @@ class App : JFrame("Hay Day Wiki") {
             viewport.background = BG
             verticalScrollBar.unitIncrement = 30
             horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+            bindPageNavigation(this)
         }
         if (type == "Non-goods" || type == "Others") {
             d.add(detailScroll(right), BorderLayout.CENTER)
@@ -2000,7 +2195,12 @@ class App : JFrame("Hay Day Wiki") {
         return p
     }
 
-    private fun linkSection(title: String, items: List<Pair<String, String>>, type: String): JComponent {
+    private fun linkSection(
+        title: String,
+        items: List<Pair<String, String>>,
+        type: String,
+        emphasizeQuantity: Boolean = false
+    ): JComponent {
         val outer = JPanel()
         outer.background = BG
         outer.layout = BoxLayout(outer, BoxLayout.Y_AXIS)
@@ -2073,11 +2273,11 @@ class App : JFrame("Hay Day Wiki") {
             
             if (desc.isNotBlank()) {
                 val x = JLabel(desc)
-                x.foreground = MUTED
-                x.font = Font("Dialog", Font.BOLD, 12)
+                x.foreground = if (emphasizeQuantity) ACCENT else MUTED
+                x.font = Font("Dialog", Font.BOLD, if (emphasizeQuantity) 16 else 12)
                 x.horizontalAlignment = SwingConstants.RIGHT
-                x.preferredSize = Dimension(58, 24)
-                x.minimumSize = Dimension(48, 20)
+                x.preferredSize = Dimension(if (emphasizeQuantity) 76 else 58, 28)
+                x.minimumSize = Dimension(if (emphasizeQuantity) 68 else 48, 24)
                 c.gridx = 2
                 c.weightx = 0.0
                 c.fill = GridBagConstraints.NONE
@@ -2632,6 +2832,7 @@ class App : JFrame("Hay Day Wiki") {
                         override fun mouseClicked(e: MouseEvent) { showNamed(n, "Goods") }
                     })
                     tile.add(jump, BorderLayout.CENTER)
+                    enableKeyboardActivation(tile, Data.tr(n, chinese)) { showNamed(n, "Goods") }
                     products.add(tile)
                 }
                 card.add(products, BorderLayout.CENTER)
@@ -2853,11 +3054,13 @@ class App : JFrame("Hay Day Wiki") {
         }
         
         val queueScroll = JScrollPane(list)
+        bindPageNavigation(queueScroll)
         queueScroll.border = null
         queueScroll.viewport.background = BG
         queueScroll.verticalScrollBar.unitIncrement = 28
         
         val resultScroll = JScrollPane(result)
+        bindPageNavigation(resultScroll)
         resultScroll.border = null
         resultScroll.verticalScrollBar.unitIncrement = 28
         
@@ -2932,6 +3135,7 @@ class App : JFrame("Hay Day Wiki") {
         
         fun apply(c: Component) {
             when (c) {
+                is JScrollPane -> bindPageNavigation(c)
                 is JSpinner -> {
                     c.font = Font("Dialog", Font.PLAIN, 19)
                     c.preferredSize = Dimension(c.preferredSize.width.coerceAtLeast(170), 52)
@@ -2999,6 +3203,7 @@ class App : JFrame("Hay Day Wiki") {
         list.background = BG
         list.layout = BoxLayout(list, BoxLayout.Y_AXIS)
         val listScroll = JScrollPane(list)
+        bindPageNavigation(listScroll)
         listScroll.border = BorderFactory.createEmptyBorder()
         listScroll.viewport.background = BG
         listScroll.verticalScrollBar.unitIncrement = 36
@@ -3007,6 +3212,7 @@ class App : JFrame("Hay Day Wiki") {
         val detail = JPanel(BorderLayout(0, 10))
         detail.background = BG
         val detailScroll = JScrollPane(detail)
+        bindPageNavigation(detailScroll)
         detailScroll.border = BorderFactory.createEmptyBorder()
         detailScroll.viewport.background = BG
         detailScroll.verticalScrollBar.unitIncrement = 36
@@ -3064,6 +3270,9 @@ class App : JFrame("Hay Day Wiki") {
                     card.add(icon, BorderLayout.CENTER)
                     card.add(labels, BorderLayout.SOUTH)
                     card.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                    enableKeyboardActivation(card, Data.tr(material.name, chinese)) {
+                        showNamed(material.name, "Others")
+                    }
                     val openMaterial = object : MouseAdapter() {
                         override fun mouseClicked(e: MouseEvent) { showNamed(material.name, "Others") }
                     }
