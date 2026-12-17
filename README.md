@@ -50,6 +50,7 @@ The interface supports English and Simplified Chinese, light and dark themes, se
 | Machines and their products | 生产机器及其商品 |
 | Pets and voucher costs | 宠物与票券花费 |
 | Farm animals and animal products | 农场动物与动物产品 |
+| Animal shelters and pet shelters | 动物居所和宠物居所 |
 | Fish, bait, and fishing spots | 鱼类、鱼饵与钓鱼点 |
 | Trees, bushes, and crops | 果树、灌木与农作物 |
 | Sanctuary animals and unlock order | 野生动物与解锁顺序 |
