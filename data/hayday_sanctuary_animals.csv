@@ -3,8 +3,8 @@ Brown elephant,1
 Brown elephant calf,2
 Gray elephant,3
 Gray elephant calf,4
-Brown giraffe,5
-Brown giraffe calf,6
+Beige giraffe,5
+Beige giraffe calf,6
 Yellow giraffe,7
 Yellow giraffe calf,8
 Brown hippo,9
@@ -33,8 +33,8 @@ Yellow cheetah cub,31
 Orange cheetah cub,32
 Gray walrus,33
 Brown walrus,34
-Gray walrus,35
-Brown walrus,36
+Gray walrus calf,35
+Brown walrus calf,36
 Red Meerkat,37
 Brown Meerkat,38
 Red Meerkat Cub,39
@@ -57,3 +57,5 @@ Giant panda cub,55
 Brown panda cub,56
 Black rhino,57
 Indian rhino,58
+Black rhino calf,59
+Indian rhino calf,60
