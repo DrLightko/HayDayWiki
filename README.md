@@ -41,6 +41,10 @@ The interface supports English and Simplified Chinese, light and dark themes, se
 
 界面支持英文与简体中文、浅色与深色主题、搜索和排序，并可在相关图鉴条目之间点击跳转。
 
+Keyboard shortcuts: **1–9** open the corresponding sidebar catalog, **0** opens the tenth, and **Ctrl+0** opens the eleventh. Use **Ctrl+L** to switch language and **Ctrl+N** to switch light/dark theme. Number shortcuts pause while typing in text fields or while a dropdown menu is open.
+
+键盘快捷键：按 **1–9** 打开侧栏中对应顺序的图鉴，按 **0** 打开第十项，按 **Ctrl+0** 打开第十一项。按 **Ctrl+L** 切换语言，按 **Ctrl+N** 切换浅色/深色主题。文本输入或下拉菜单展开时，数字快捷键不会触发。
+
 ## Catalogs
 ## 图鉴内容
 
