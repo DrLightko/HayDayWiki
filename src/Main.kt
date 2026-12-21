@@ -10,6 +10,7 @@ import javax.swing.*
 import javax.swing.border.EmptyBorder
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
+import javax.swing.text.JTextComponent
 import javax.swing.plaf.basic.BasicButtonUI
 import javax.swing.plaf.basic.BasicCheckBoxUI
 import javax.swing.plaf.basic.BasicComboBoxUI
@@ -710,6 +711,7 @@ class App : JFrame("Hay Day Wiki") {
     private var chinese = false
     private var darkMode = false
     private val themeButton: JButton
+    private val languageButton: JButton
     private var updatingFilters = false
     private var current = "Goods"
     private val search = JTextField()
@@ -808,28 +810,20 @@ class App : JFrame("Hay Day Wiki") {
         footerButtons.background = NAV
         footerButtons.border = EmptyBorder(6, 2, 2, 2)
 
-        val lang = JButton("🌐  ${Data.tr("Lang", chinese)}")
-        lang.horizontalAlignment = SwingConstants.CENTER
-        lang.isFocusPainted = false
-        lang.putClientProperty("theme.footer", true)
-        lang.addActionListener {
-            chinese = !chinese
-            lang.text = "🌐  ${Data.tr("Lang", chinese)}"
-            updateThemeButton()
-            render()
-            applyThemeToWindow(this)
+        languageButton = JButton("🌐  ${Data.tr("Lang", chinese)}").apply {
+            horizontalAlignment = SwingConstants.CENTER
+            isFocusPainted = false
+            putClientProperty("theme.footer", true)
+            addActionListener { toggleLanguage() }
         }
 
         themeButton = JButton()
         themeButton.horizontalAlignment = SwingConstants.CENTER
         themeButton.isFocusPainted = false
         themeButton.putClientProperty("theme.footer", true)
-        themeButton.addActionListener {
-            darkMode = !darkMode
-            applyTheme()
-        }
+        themeButton.addActionListener { toggleTheme() }
         updateThemeButton()
-        footerButtons.add(lang)
+        footerButtons.add(languageButton)
         footerButtons.add(themeButton)
         side.add(footerButtons, BorderLayout.SOUTH)
         root.add(side, BorderLayout.WEST)
@@ -894,12 +888,35 @@ class App : JFrame("Hay Day Wiki") {
         themeButton.toolTipText = Data.tr("Switch theme", chinese)
     }
 
+    private fun toggleLanguage() {
+        chinese = !chinese
+        languageButton.text = "🌐  ${Data.tr("Lang", chinese)}"
+        updateThemeButton()
+        render()
+        applyThemeToWindow(this)
+    }
+
+    private fun toggleTheme() {
+        darkMode = !darkMode
+        applyTheme()
+    }
+
+    private fun navigateTo(index: Int) {
+        val destination = nav.getOrNull(index) ?: return
+        current = destination
+        sortKey = sortFieldsForPage().firstOrNull()?.first ?: "name"
+        sortDescending = false
+        render()
+    }
+
     private fun installKeyboardControls() {
         val inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
         val actions = rootPane.actionMap
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_DOWN, 0), "catalog.pageDown")
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_PAGE_UP, 0), "catalog.pageUp")
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, KeyEvent.CTRL_DOWN_MASK), "catalog.focusSearch")
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_L, KeyEvent.CTRL_DOWN_MASK), "catalog.toggleLanguage")
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_N, KeyEvent.CTRL_DOWN_MASK), "catalog.toggleTheme")
         actions.put("catalog.pageDown", object : AbstractAction() {
             override fun actionPerformed(e: ActionEvent) = scrollCurrentView(1)
         })
@@ -909,6 +926,42 @@ class App : JFrame("Hay Day Wiki") {
         actions.put("catalog.focusSearch", object : AbstractAction() {
             override fun actionPerformed(e: ActionEvent) {
                 if (search.isVisible) search.requestFocusInWindow()
+            }
+        })
+        actions.put("catalog.toggleLanguage", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = toggleLanguage()
+        })
+        actions.put("catalog.toggleTheme", object : AbstractAction() {
+            override fun actionPerformed(e: ActionEvent) = toggleTheme()
+        })
+
+        val dispatcher = KeyEventDispatcher { event ->
+            if (event.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
+            val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return@KeyEventDispatcher false
+            if (SwingUtilities.getWindowAncestor(focus) !== this) return@KeyEventDispatcher false
+            if (focus is JTextComponent || focus is JSpinner) return@KeyEventDispatcher false
+            if (focus is JComboBox<*> && focus.isPopupVisible) return@KeyEventDispatcher false
+
+            val digit = when (event.keyCode) {
+                KeyEvent.VK_1, KeyEvent.VK_NUMPAD1 -> 0
+                KeyEvent.VK_2, KeyEvent.VK_NUMPAD2 -> 1
+                KeyEvent.VK_3, KeyEvent.VK_NUMPAD3 -> 2
+                KeyEvent.VK_4, KeyEvent.VK_NUMPAD4 -> 3
+                KeyEvent.VK_5, KeyEvent.VK_NUMPAD5 -> 4
+                KeyEvent.VK_6, KeyEvent.VK_NUMPAD6 -> 5
+                KeyEvent.VK_7, KeyEvent.VK_NUMPAD7 -> 6
+                KeyEvent.VK_8, KeyEvent.VK_NUMPAD8 -> 7
+                KeyEvent.VK_9, KeyEvent.VK_NUMPAD9 -> 8
+                KeyEvent.VK_0, KeyEvent.VK_NUMPAD0 -> if (event.isControlDown) 10 else 9
+                else -> return@KeyEventDispatcher false
+            }
+            navigateTo(digit)
+            true
+        }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(dispatcher)
+        addWindowListener(object : WindowAdapter() {
+            override fun windowClosed(e: WindowEvent) {
+                KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(dispatcher)
             }
         })
     }
@@ -1735,10 +1788,11 @@ class App : JFrame("Hay Day Wiki") {
         if (value.isBlank() || value.equals("N/A", true) || value == "—") return null
         val field = key.lowercase()
         val icon = when {
+            field == "shelter price" && type == "Shelters" -> "Coins"
             field == "level" && type in setOf("Goods", "Machines", "Animals", "Pets", "Shelters", "Trees & Bushes") -> "Experience"
             field in setOf("xp", "exp", "exp.") && type in setOf("Goods", "Machines", "Fishes") -> "Experience"
             field in setOf("max price", "animal price", "shelter price", "price", "plantprice", "plant price") &&
-                type in setOf("Goods", "Machines", "Animals", "Shelters", "Trees & Bushes", "Town") -> "Coins"
+                type in setOf("Goods", "Machines", "Animals", "Pets", "Shelters", "Trees & Bushes", "Town") -> "Coins"
             field in setOf("time", "duration", "growth time") &&
                 type in setOf("Goods", "Machines", "Animals", "Trees & Bushes") -> "Clock"
             field == "reputation" && type == "Town" -> "Reputation"
